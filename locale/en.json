@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Session Shelf",
+    "description": "Find Active at the top of the workspace sidebar. Click to open, drag within a group or use × to dismiss. Pin and archive change native state; confirming stop and archive interrupts work. Reads local logs and schedule storage to filter scheduled sessions. No extra model requests. Disabling hides the panel and keeps native changes and saved order.",
+    "detail": "docs/DETAIL.md"
+  }
+}

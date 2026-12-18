@@ -1,0 +1,3 @@
+- insert:
+    - id: session-shelf
+      name: 'dsh-session-shelf'

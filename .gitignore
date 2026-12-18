@@ -1,0 +1,8 @@
+.tmp/
+node_modules/
+.env*
+.npmrc
+*.log
+*.tgz
+.DS_Store
+coverage/

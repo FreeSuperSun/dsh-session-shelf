@@ -1,0 +1,53 @@
+{
+  "name": "dsh-session-shelf",
+  "version": "0.1.0",
+  "author": "FreeSuperSun",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/FreeSuperSun/dsh-session-shelf.git" },
+  "homepage": "https://github.com/FreeSuperSun/dsh-session-shelf#readme",
+  "bugs": { "url": "https://github.com/FreeSuperSun/dsh-session-shelf/issues" },
+  "description": "Keep pinned, waiting, unread and running sessions across workspaces at the top of the DeepSeek Harness sidebar.",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "icon.svg",
+    "locale/*.json",
+    "docs"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "dsh",
+    "sidebar",
+    "sessions",
+    "workspace"
+  ],
+  "engines": {
+    "dsh": ">=0.3.0-rc.4 <0.4.0-0"
+  },
+  "scripts": {
+    "test": "node --check client.js && node --check index.js && node --test test/*.test.mjs"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}
