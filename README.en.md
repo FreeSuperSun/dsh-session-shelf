@@ -8,7 +8,7 @@ Keep conversations from multiple DeepSeek Harness workspaces in one fixed **Acti
 
 ## Using the shelf
 
-Pinned sessions come first, followed by waiting, finished unread, running and seen sessions. Drag within a group to reorder. The shelf scrolls independently after eight rows. Click the heading to collapse it, or use **Tidy** to dismiss idle, seen sessions except the open one.
+Pinned sessions come first, followed by waiting, finished unread, running and seen sessions. Drag within a group to reorder. Click **Active** or **Workspaces** to collapse either list and give the other more room. Both headings remain available to reopen the lists. The workspace list preference is stored in this browser. Use **Tidy** to dismiss idle, seen sessions except the open one.
 
 - **×** dismisses a row without deleting the session or stopping work. Open it again from the workspace.
 - **Pin** syncs with native pins. **Archive** changes the native archive. Confirming stop and archive interrupts active work.

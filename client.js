@@ -166,7 +166,10 @@ window.__ModuleLoader__.load({
   height: 12px;
   transition: transform 140ms ease;
 }
-[${ROOT_ATTR}].is-collapsed .dshss-chevron { transform: rotate(-90deg); }
+[${ROOT_ATTR}] .dshss-head[aria-expanded="false"] .dshss-chevron { transform: rotate(-90deg); }
+[${ROOT_ATTR}] .dshss-head:focus-visible { outline: 1px solid currentColor; outline-offset: -2px; }
+[${ROOT_ATTR}] .dshss-workspace-toggle[hidden] { display: none; }
+[${ROOT_ATTR}] .dshss-workspace-toggle { border-top: 1px solid var(--dsw-alias-border-l); }
 [${ROOT_ATTR}] .dshss-label { flex: none; }
 [${ROOT_ATTR}] .dshss-count {
   flex: none;
@@ -376,6 +379,18 @@ window.__ModuleLoader__.load({
   min-height: 0 !important;
   max-height: none !important;
 }
+[data-dshss-ws-root] > [${ROOT_ATTR}].is-workspace-collapsed:not([hidden]) ~ :is([data-sidebar-list-area], :has([data-sidebar-list-area])) {
+  display: none !important;
+}
+[data-dshss-ws-root] > [${ROOT_ATTR}].is-workspace-collapsed:not(.is-collapsed) {
+  flex: 1 1 0;
+  min-height: 0;
+}
+[data-dshss-ws-root] > [${ROOT_ATTR}].is-workspace-collapsed .dshss-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
 `
 
     const CHEVRON_SVG =
@@ -474,6 +489,7 @@ window.__ModuleLoader__.load({
         const zh = isZh()
         const t = (key) => {
           if (key === 'section') return zh ? '活动' : 'Active'
+          if (key === 'workspaceSection') return zh ? '工作空间' : 'Workspaces'
           if (key === 'sweep') return zh ? '收起' : 'Tidy'
           if (key === 'sweepTitle') return zh ? '收起已看过、不需要再操作的会话' : 'Fold away seen Sessions that need nothing more'
           if (key === 'unpin') return zh ? '取消置顶' : 'Unpin'
@@ -1072,8 +1088,35 @@ window.__ModuleLoader__.load({
             if (canScroll) event.stopPropagation()
           }, { passive: true })
 
-          root.append(head, body)
-          return { root, head, body }
+          const workspaceToggle = doc.createElement('button')
+          workspaceToggle.type = 'button'
+          workspaceToggle.className = 'dshss-head dshss-workspace-toggle'
+          workspaceToggle.innerHTML = CHEVRON_SVG
+          workspaceToggle.hidden = true
+          const workspaceLabel = doc.createElement('span')
+          workspaceToggle.append(workspaceLabel)
+          const workspaceKey = 'dsh.session-shelf.workspace-collapsed'
+          let workspaceCollapsed = false
+          try { workspaceCollapsed = window.localStorage.getItem(workspaceKey) === 'true' } catch {}
+          const syncWorkspace = () => {
+            const parent = root.parentElement
+            let list = root.nextElementSibling
+            while (list && !list.matches('[data-sidebar-list-area]') && !list.querySelector('[data-sidebar-list-area]')) {
+              list = list.nextElementSibling
+            }
+            const available = Boolean(parent?.hasAttribute(PIN_ROOT_ATTR) && list)
+            workspaceToggle.hidden = !available
+            root.classList.toggle('is-workspace-collapsed', available && workspaceCollapsed)
+            workspaceToggle.setAttribute('aria-expanded', String(!workspaceCollapsed))
+            workspaceLabel.textContent = t('workspaceSection')
+          }
+          workspaceToggle.addEventListener('click', () => {
+            workspaceCollapsed = !workspaceCollapsed
+            try { window.localStorage.setItem(workspaceKey, String(workspaceCollapsed)) } catch {}
+            syncWorkspace()
+          })
+          root.append(head, body, workspaceToggle)
+          return { root, head, body, syncWorkspace }
         }
 
         function signatureOf(model, hidden) {
@@ -1096,6 +1139,7 @@ window.__ModuleLoader__.load({
           // fixture of the workspace view, and an empty it says so in one line.
           const rail = host ? host.clientWidth < 120 : false
           const hidden = rail
+          ui.syncWorkspace()
           const signature = signatureOf(model, hidden)
           if (signature === lastSignature) return
           lastSignature = signature
