@@ -1,6 +1,6 @@
 {
   "name": "dsh-session-shelf",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "author": "FreeSuperSun",
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/FreeSuperSun/dsh-session-shelf.git" },
@@ -19,6 +19,8 @@
     "index.js",
     "client.js",
     "cordis.patch.yml",
+    "README.en.md",
+    "CHANGELOG.md",
     "icon.svg",
     "locale/*.json",
     "docs"
@@ -41,7 +43,7 @@
     "workspace"
   ],
   "engines": {
-    "dsh": ">=0.3.0-rc.4 <0.4.0-0"
+    "dsh": ">=0.3.0-rc.4 <0.4.0-0 || 0.4.0-alpha.1"
   },
   "scripts": {
     "test": "node --check client.js && node --check index.js && node --test test/*.test.mjs"

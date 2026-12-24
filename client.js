@@ -462,6 +462,97 @@ window.__ModuleLoader__.load({
       return out
     }
 
+    // This is the app launcher in the left navigation, not Session pinning.
+    function connectNavigationPins(slots) {
+      if (typeof slots?.entriesOfSlot !== 'function' || typeof slots.subscribe !== 'function') return
+      const endpoint = absAppPath(`${API}/navigation-pins`)
+      const validId = (id) => typeof id === 'string' && id !== 'plugins'
+        && id.length > 0 && id.length <= MAX_ID_LENGTH && id === id.trim()
+      const ids = (value) => new Set(Array.isArray(value) ? value.filter(validId).slice(0, MAX_ORDER) : [])
+      let binding
+
+      function connect() {
+        const entry = slots.entriesOfSlot('sidebar').find((item) =>
+          item.locale === 'sidebar' && item.children?.['sidebar.panellist.actions'])
+        if (entry === binding?.entry) return
+        binding?.stop()
+        binding = undefined
+        const face = entry?.inject?.()
+        const pins = face?.hooks?.entryPins
+        if (typeof pins?.subscribe !== 'function' || typeof pins.getSnapshot !== 'function'
+          || typeof face.setPinned !== 'function') return
+        let previous = ids(pins.getSnapshot())
+        const pending = new Map([...previous].map((id) => [id, { unpinned: true }]))
+        let stopped = false
+        let running = false
+        let hydrated = false
+        let restoring = false
+        let failures = 0
+        let retryTimer
+
+        async function run() {
+          if (stopped || running || (hydrated && pending.size === 0)) return
+          running = true
+          try {
+            if (!hydrated) {
+              const saved = await fetchJson(endpoint)
+              if (stopped) return
+              if (!Array.isArray(saved?.unpinned)) throw new Error('invalid navigation preferences')
+              const target = ids(saved.unpinned)
+              for (const [id, { unpinned }] of pending) unpinned ? target.add(id) : target.delete(id)
+              restoring = true
+              try {
+                for (const id of previous) if (!target.has(id)) face.setPinned(id, true)
+                for (const id of target) if (!previous.has(id)) face.setPinned(id, false)
+              } finally {
+                restoring = false
+                previous = ids(pins.getSnapshot())
+              }
+              hydrated = true
+            }
+            if (pending.size) {
+              const batch = [...pending].slice(0, MAX_ORDER)
+              await fetchJson(endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ changes: batch.map(([id, value]) => [id, value.unpinned]) }),
+              })
+              for (const [id, value] of batch) if (pending.get(id) === value) pending.delete(id)
+            }
+            failures = 0
+          } catch {
+            failures += 1
+          } finally {
+            running = false
+            if (!stopped && failures < 5 && (!hydrated || pending.size)) {
+              retryTimer = window.setTimeout(run, failures ? 250 * 2 ** (failures - 1) : 0)
+            }
+          }
+        }
+
+        const off = pins.subscribe(() => {
+          if (stopped || restoring) return
+          const next = ids(pins.getSnapshot())
+          for (const id of previous) if (!next.has(id)) pending.set(id, { unpinned: false })
+          for (const id of next) if (!previous.has(id)) pending.set(id, { unpinned: true })
+          previous = next
+          failures = 0
+          window.clearTimeout(retryTimer)
+          void run()
+        })
+        binding = { entry, stop() {
+          stopped = true
+          window.clearTimeout(retryTimer)
+          off()
+        } }
+        void run()
+      }
+
+      const off = slots.subscribe('sidebar', connect)
+      connect()
+      return () => { off(); binding?.stop() }
+    }
+
     /** Canonical shape shared by the Host file and the in-memory copy. */
     function normalizeState(input, base) {
       const source = input && typeof input === 'object' ? input : {}
@@ -484,8 +575,9 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['sessions', 'uiSession', 'uiSession.sessionStatus', 'uiWorkspace', 'workspaces', 'locale', 'contextMenus'],
+      inject: ['sessions', 'uiSession', 'uiSession.sessionStatus', 'uiWorkspace', 'workspaces', 'locale', 'contextMenus', 'slots'],
       apply(ctx) {
+        ctx.effect(() => connectNavigationPins(ctx.slots), 'session-shelf: remember navigation pins')
         const zh = isZh()
         const t = (key) => {
           if (key === 'section') return zh ? '活动' : 'Active'

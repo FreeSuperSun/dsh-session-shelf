@@ -20,6 +20,8 @@
  *
  *   GET  /dsh-session-shelf-api/state   current state, normalised
  *   POST /dsh-session-shelf-api/state   patch state, returns it back
+ *   GET  /dsh-session-shelf-api/navigation-pins  unpinned launcher IDs
+ *   POST /dsh-session-shelf-api/navigation-pins  update launcher IDs by delta
  *   POST /dsh-session-shelf-api/archive { sessionId, stopActivity } — file a
  *                                         Session into the registry's global
  *                                         archive set (the official sidebar's own
@@ -39,9 +41,11 @@
  *                                         person opened and continued stays in
  *                                         the activity section as usual.
  */
-import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import * as zlib from 'node:zlib'
 
 const ROUTE = '/dsh-session-shelf-api'
@@ -49,6 +53,7 @@ const MAX_BODY_BYTES = 64 * 1024
 const GROUPS = ['pin', 'waiting', 'unread', 'running', 'seen']
 const MAX_ORDER = 500
 const MAX_ID_LENGTH = 200
+const NAVIGATION_PIN_FILE = 'navigation-pins.json'
 
 export const DEFAULT_STATE = {
   collapsed: false,
@@ -63,6 +68,54 @@ function dshHome() {
 
 function statePath() {
   return join(dshHome(), 'integrations', 'dsh-session-shelf', 'state.json')
+}
+
+function navigationPinPath(profile) {
+  const profileDir = profile?.dir || process.env.DSH_PROFILE_DIR
+  const root = profileDir || dshHome()
+  return join(root, 'integrations', 'dsh-session-shelf', NAVIGATION_PIN_FILE)
+}
+
+function isNavigationId(id) {
+  return typeof id === 'string' && id.length > 0 && id.length <= MAX_ID_LENGTH && id === id.trim() && id !== 'plugins'
+}
+
+function navigationIds(value) {
+  return Array.isArray(value) ? [...new Set(value.filter(isNavigationId))].slice(0, MAX_ORDER) : []
+}
+
+function readNavigationPins(path) {
+  try {
+    const stored = JSON.parse(readFileSync(path, 'utf8'))
+    return navigationIds(stored.unpinned)
+  } catch (error) {
+    if (error?.code === 'ENOENT') return undefined
+    throw error
+  }
+}
+
+async function legacyNavigationPins(profile) {
+  if (!profile?.installAnchor || !profile.patchPath) return []
+  try {
+    // Use DSH’s own patch parser. Never mount the old bundle or edit its config.
+    const resolve = createRequire(profile.installAnchor)
+    const moduleUrl = pathToFileURL(resolve.resolve('@deepseek-ai/dsh-app-boot')).href
+    const { loadOptionalPatches } = await import(moduleUrl)
+    const patches = loadOptionalPatches('dsh', profile.patchPath) ?? []
+    const row = patches.findLast((patch) => patch?.id === 'sidebar-pin-memory'
+      && patch.name === '@local/dsh-sidebar-pin-memory' && Array.isArray(patch.config?.unpinned))
+    return navigationIds(row?.config?.unpinned)
+  } catch {
+    // Older / custom Hosts may not ship this parser. New preferences still work.
+    return []
+  }
+}
+
+function writeNavigationPins(path, unpinned) {
+  mkdirSync(join(path, '..'), { recursive: true })
+  const temporary = `${path}.${process.pid}.tmp`
+  writeFileSync(temporary, `${JSON.stringify({ unpinned })}\n`, 'utf8')
+  renameSync(temporary, path)
 }
 
 function idList(value) {
@@ -426,6 +479,61 @@ export async function handle(req, res, ctx) {
     return
   }
 
+  if (path === `${ROUTE}/navigation-pins`) {
+    const profile = ctx?.profileContext
+    const file = navigationPinPath(profile)
+    if (method === 'GET') {
+      try {
+        let unpinned = readNavigationPins(file)
+        if (unpinned === undefined) {
+          const legacy = await legacyNavigationPins(profile)
+          unpinned = readNavigationPins(file)
+          if (unpinned === undefined) {
+            if (legacy.length) writeNavigationPins(file, legacy)
+            unpinned = legacy
+          }
+        }
+        sendJson(res, 200, { ok: true, unpinned })
+      } catch {
+        sendJson(res, 500, { ok: false, error: 'navigation preferences could not be read' })
+      }
+      return
+    }
+    if (method !== 'POST') {
+      sendJson(res, 405, { ok: false, error: 'method not allowed' })
+      return
+    }
+    let changes
+    try {
+      changes = (await readBody(req))?.changes
+      if (!Array.isArray(changes) || changes.length > MAX_ORDER
+        || changes.some(change => !Array.isArray(change) || change.length !== 2
+          || !isNavigationId(change[0]) || typeof change[1] !== 'boolean')) {
+        throw new Error('invalid navigation pin changes')
+      }
+    } catch {
+      sendJson(res, 400, { ok: false, error: 'invalid navigation pin changes' })
+      return
+    }
+    try {
+      const first = readNavigationPins(file)
+      const previous = first ?? await legacyNavigationPins(profile)
+      // Another request may have finished during the first-import lookup.
+      const ids = new Set(readNavigationPins(file) ?? previous)
+      for (const [id, unpinned] of changes) unpinned ? ids.add(id) : ids.delete(id)
+      if (ids.size > MAX_ORDER) {
+        sendJson(res, 400, { ok: false, error: 'too many navigation entries' })
+        return
+      }
+      const unpinned = [...ids].sort()
+      writeNavigationPins(file, unpinned)
+      sendJson(res, 200, { ok: true, unpinned })
+    } catch {
+      sendJson(res, 500, { ok: false, error: 'navigation preferences could not be saved' })
+    }
+    return
+  }
+
   if (path === `${ROUTE}/state`) {
     if (method === 'GET') {
       sendJson(res, 200, { ok: true, state: readState() })
@@ -455,7 +563,7 @@ export async function handle(req, res, ctx) {
 }
 
 /** The state route is served by the Host's shared WebServer. */
-export const inject = ['webServer']
+export const inject = ['webServer', 'profileContext']
 
 export function apply(ctx) {
   const webServer = ctx.webServer ?? (typeof ctx.get === 'function' ? ctx.get('webServer') : undefined)
