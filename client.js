@@ -484,7 +484,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['sessions', 'uiSession', 'uiSession.sessionStatus', 'uiWorkspace', 'workspaces', 'locale'],
+      inject: ['sessions', 'uiSession', 'uiSession.sessionStatus', 'uiWorkspace', 'workspaces', 'locale', 'contextMenus'],
       apply(ctx) {
         const zh = isZh()
         const t = (key) => {
@@ -1196,6 +1196,16 @@ window.__ModuleLoader__.load({
           }
         }
 
+        // Only idle, seen rows stay removed. Never add the action to workspace menus.
+        const removableTargets = new WeakSet()
+        ctx.effect(() => ctx.contextMenus.register({
+          id: 'dsh-session-shelf.remove', target: 'session', order: 550,
+          resolve: (target) => removableTargets.has(target) ? [{
+            id: 'remove', label: zh ? '从活动区移除' : 'Remove from Active',
+            run: () => { closeSession(target.sessionId) },
+          }] : [],
+        }), 'dsh-session-shelf: session menu')
+
         function rowNode(item) {
           const row = doc.createElement('div')
           row.className = 'dshss-row'
@@ -1293,6 +1303,13 @@ window.__ModuleLoader__.load({
           })
           row.appendChild(close)
           row.appendChild(grip)
+          row.addEventListener('contextmenu', (event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            const value = { sessionId: item.id, displayTitle: item.title }
+            if (item.seen) removableTargets.add(value)
+            ctx.contextMenus.open({ kind: 'session', value }, { x: event.clientX, y: event.clientY })
+          })
           row.addEventListener('click', () => {
             if (row.__dasDragged) {
               row.__dasDragged = false
